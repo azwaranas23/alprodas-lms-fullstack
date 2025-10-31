@@ -1,179 +1,266 @@
-# Backend Structure Document
+# Alprodas-LMS Fullstack Backend Structure Document
 
-This document outlines the backend architecture, hosting, and infrastructure for the **codeguide-starter** project. It uses plain language so anyone can understand how the backend is set up and how it supports the application.
+This document describes the backend setup for the Alprodas-LMS e-learning platform. It’s written in everyday language so that anyone—technical or not—can understand how the backend works, how it’s hosted, and how its various parts fit together.
 
 ## 1. Backend Architecture
 
-- **Framework and Design Pattern**
-  - We use **Next.js API Routes** to handle all server-side logic. These routes live alongside the frontend code in the same repository, making development and deployment simpler.
-  - The backend follows a **layered pattern**:
-    1. **API Layer**: Receives requests (login, registration, data fetch).  
-    2. **Service Layer**: Contains the core business logic (user validation, password hashing).  
-    3. **Data Access Layer**: Talks to the database via a simple ORM (e.g., Prisma or TypeORM).
+### Overall Design
+- We use Next.js as both frontend and backend via its **API Routes** feature. This keeps everything in one codebase and makes development faster.  
+- We follow a layered pattern:
+  1. **Routes** handle incoming HTTP requests.  
+  2. **Controllers/Handlers** contain the business logic.  
+  3. **Services** talk to the database through an ORM.  
+  4. **Utilities** provide shared functions (authentication, email, code-sandboxing).
 
-- **Scalability**
-  - Stateless API routes can scale horizontally—new instances can spin up on demand.  
-  - We can add caching or a message queue (e.g., Redis or RabbitMQ) without changing the core code.
+### Frameworks and Libraries
+- Next.js (App Router) for pages and API Routes
+- Better Auth for sign-in, sign-up, sessions, and roles
+- Drizzle ORM for type-safe database access
+- TypeScript everywhere to catch errors early
 
-- **Maintainability**
-  - Code for each feature is grouped by route (authentication, dashboard).  
-  - A service layer separates complex logic from request handling.
-
-- **Performance**
-  - Lightweight Node.js handlers keep response times low.  
-  - Future use of database connection pooling and Redis for caching repeated queries.
+### Scalability, Maintainability, Performance
+- **Scalability**: Stateless API Routes scale horizontally on Vercel—new instances spin up automatically as traffic grows.  
+- **Maintainability**: Clear separation of concerns (routes vs. services vs. utilities) keeps code organized. TypeScript and Drizzle keep data models consistent.  
+- **Performance**: Vercel’s built-in edge network and caching serve responses close to users. Database queries are optimized via indexed columns and Drizzle’s query builder.
 
 ## 2. Database Management
 
-- **Database Choice**
-  - We recommend **PostgreSQL** for structured data and reliable transactions.  
-  - In-memory caching can be added later with **Redis** for session tokens or frequently read data.
+### Database Technology
+- We use **PostgreSQL**, a reliable SQL database that handles structured data well.  
+- **Drizzle ORM** sits on top, giving us:
+  - Type-safe queries in TypeScript  
+  - Declarative schema definitions  
+  - Easy migrations and version control
 
-- **Data Storage and Access**
-  - Use an ORM like **Prisma** or **TypeORM** to map JavaScript/TypeScript objects to database tables.
-  - Connection pooling ensures efficient use of database connections under load.
-  - Migrations track schema changes over time, keeping development, staging, and production in sync.
-
-- **Data Practices**
-  - Passwords are never stored in plain text—they are salted and hashed with **bcrypt** before saving.
-  - All outgoing data is typed and validated to prevent malformed records.
+### Data Structure and Practices
+- Data is normalized into tables (users, courses, assignments, submissions, etc.)  
+- Sensitive fields (password hashes, API keys) are encrypted or hashed.  
+- All database credentials live in environment variables, not in code.  
+- Regular automated backups and migrations ensure data safety and evolve the schema over time.
 
 ## 3. Database Schema
 
-### Human-Readable Format
+Below is a human-readable outline of the main tables, followed by SQL `CREATE TABLE` statements.
 
-- **Users**
-  - **id**: Unique identifier  
-  - **email**: User’s email address (unique)  
-  - **password_hash**: Securely hashed password  
-  - **created_at**: Account creation timestamp
-
-- **Sessions**
-  - **id**: Unique session record  
-  - **user_id**: Links to a user  
-  - **token**: Random string for authentication  
-  - **expires_at**: When the token stops working  
-  - **created_at**: When the session was created
-
-- **DashboardItems** *(optional for dynamic data)*
-  - **id**: Unique record  
-  - **title**: Item title  
-  - **content**: Item details  
-  - **created_at**: When the item was added
+### Human-Readable Schema
+- **users**: accounts for students and lecturers
+- **roles**: defines `student` vs. `lecturer`
+- **courses**: each course belongs to a lecturer
+- **materials**: resources (videos, PDFs) linked to courses
+- **assignments**: tasks within courses
+- **submissions**: student-submitted code or answers
+- **quizzes**: quizzes tied to courses
+- **quiz_questions**: individual questions in quizzes
+- **user_progress**: tracks each student’s progress
+- **gamification_points**: logs points awarded
+- **badges**: special achievements
+- **user_badges**: which badges each user has earned
 
 ### SQL Schema (PostgreSQL)
 ```sql
--- Users table
+CREATE TABLE roles (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(50) UNIQUE NOT NULL
+);
+
 CREATE TABLE users (
   id SERIAL PRIMARY KEY,
   email VARCHAR(255) UNIQUE NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+  role_id INTEGER NOT NULL REFERENCES roles(id),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Sessions table
-CREATE TABLE sessions (
+CREATE TABLE courses (
   id SERIAL PRIMARY KEY,
-  user_id INT REFERENCES users(id) ON DELETE CASCADE,
-  token VARCHAR(255) UNIQUE NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+  title VARCHAR(255) NOT NULL,
+  description TEXT,
+  lecturer_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Dashboard items table
-CREATE TABLE dashboard_items (
+CREATE TABLE materials (
   id SERIAL PRIMARY KEY,
-  title TEXT NOT NULL,
-  content TEXT,
-  created_at TIMESTAMPTZ DEFAULT now()
+  course_id INTEGER NOT NULL REFERENCES courses(id),
+  title VARCHAR(255) NOT NULL,
+  content_type VARCHAR(50), -- e.g. "video", "pdf"
+  url TEXT,
+  display_order INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-```  
+
+CREATE TABLE assignments (
+  id SERIAL PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES courses(id),
+  title VARCHAR(255) NOT NULL,
+  description TEXT,
+  due_date TIMESTAMP,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE submissions (
+  id SERIAL PRIMARY KEY,
+  assignment_id INTEGER NOT NULL REFERENCES assignments(id),
+  student_id INTEGER NOT NULL REFERENCES users(id),
+  code TEXT,
+  status VARCHAR(50) DEFAULT 'pending', -- pending, running, passed, failed
+  result JSONB,
+  submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE quizzes (
+  id SERIAL PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES courses(id),
+  title VARCHAR(255) NOT NULL,
+  description TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE quiz_questions (
+  id SERIAL PRIMARY KEY,
+  quiz_id INTEGER NOT NULL REFERENCES quizzes(id),
+  question_text TEXT NOT NULL,
+  options JSONB,        -- e.g. ["A","B","C","D"]
+  correct_answer TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE user_progress (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  course_id INTEGER NOT NULL REFERENCES courses(id),
+  progress_percent INTEGER DEFAULT 0,
+  last_accessed TIMESTAMP
+);
+
+CREATE TABLE gamification_points (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  points INTEGER NOT NULL,
+  reason VARCHAR(255),
+  recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE badges (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  description TEXT,
+  icon_url TEXT
+);
+
+CREATE TABLE user_badges (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  badge_id INTEGER NOT NULL REFERENCES badges(id),
+  awarded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+```
 
 ## 4. API Design and Endpoints
 
-- **Approach**: We follow a **RESTful** style, grouping related endpoints under `/api` directories.
+### Approach
+- We follow a **RESTful** style using Next.js API Routes under `/pages/api` or `/app/api`.
+- Authentication endpoints are handled by Better Auth’s built-in routes (`/api/auth/[...all]`).
 
-- **Key Endpoints**
-  - `POST /api/auth/register`  
-    • Accepts `{ email, password }`  
-    • Creates a new user and issues a session token  
-  - `POST /api/auth/login`  
-    • Accepts `{ email, password }`  
-    • Verifies credentials and returns a session token  
-  - `POST /api/auth/logout`  
-    • Invalidates the session token on the server  
-  - `GET /api/dashboard/data`  
-    • Requires a valid session  
-    • Returns user-specific data or dashboard items  
+### Key Endpoints
+- **Authentication:**
+  - `POST /api/auth/sign-up`  
+  - `POST /api/auth/sign-in`  
+  - `POST /api/auth/sign-out`
 
-- **Communication**
-  - Frontend sends JSON requests; backend replies with JSON and appropriate HTTP status codes.  
-  - Protected routes check for a valid session token (in cookies or Authorization header).
+- **Courses & Materials:**
+  - `GET /api/courses` – list courses  
+  - `POST /api/courses` – create (lecturer only)  
+  - `GET /api/courses/:id` – course details  
+  - `POST /api/courses/:id/materials` – upload materials
+
+- **Assignments & Submissions:**
+  - `GET /api/courses/:id/assignments`  
+  - `POST /api/courses/:id/assignments` – create  
+  - `POST /api/assignments/:id/submit` – student submission
+
+- **Quizzes:**
+  - `GET /api/quizzes/:id` – fetch quiz  
+  - `POST /api/quizzes/:id/submit` – submit answers
+
+- **Progress & Gamification:**
+  - `GET /api/users/:id/progress`  
+  - `GET /api/leaderboard` – top students
+
+### Communication Flow
+1. Frontend calls an API route (e.g., `/api/assignments/123/submit`).  
+2. Route handler authenticates via Better Auth middleware.  
+3. Controller validates input, calls a service function.  
+4. Service uses Drizzle ORM to read/write data.  
+5. Response (JSON) is returned to the frontend.
 
 ## 5. Hosting Solutions
 
-- **Cloud Provider**:  
-  - **Vercel** (recommended) offers seamless Next.js deployments, auto-scaling, and built-in CDN.  
-  - Alternatively, **Netlify** or any Node.js-capable host will work.
+### Cloud Provider
+- **Vercel** is our primary hosting platform. Why?
+  - Native support for Next.js (serverless functions, edge caching)  
+  - Global CDN for static assets  
+  - Automatic SSL/TLS  
+  - Easy Git-based deployments
 
-- **Benefits**
-  - **Reliability**: Global servers and failover across regions.  
-  - **Scalability**: Auto-scale serverless functions based on traffic.  
-  - **Cost-Effectiveness**: Pay-per-use model means low cost for small projects.
+### Development Environment
+- **Docker & Docker Compose** for local dev:
+  - Containers for the Next.js app and PostgreSQL database  
+  - Consistent environments for all developers  
+  - Mirrors production setup closely
+
+### Benefits
+- **Reliability**: Vercel self-heals and redeploys on failure.  
+- **Scalability**: Instant horizontal scaling of serverless functions.  
+- **Cost-Effectiveness**: Pay per usage on Vercel; no idle server costs.
 
 ## 6. Infrastructure Components
 
-- **Load Balancer**
-  - Provided by the hosting platform—distributes API requests across function instances.
-
-- **CDN (Content Delivery Network)**
-  - Vercel’s global edge network caches static assets (CSS, JS, images) for faster page loads.
-
-- **Caching**
-  - **Redis** (optional) for session storage or caching dashboard queries to reduce database load.
-
-- **Object Storage**
-  - For file uploads or backups, integrate with AWS S3 or similar services.
-
-- **Message Queue**
-  - In future, use **RabbitMQ** or **Kafka** for background tasks (e.g., email notifications).
+- **Load Balancer**: Vercel’s edge network automatically balances traffic.  
+- **CDN**: Vercel serves static assets (images, CSS, JS) from edge locations worldwide.  
+- **Caching**:
+  - Serverless function responses can be cached at the edge with `Cache-Control` headers.  
+  - Next.js ISR (Incremental Static Regeneration) for infrequently changing pages.
+- **Sandboxed Code Execution**:
+  - A separate Docker-based service or serverless container runs student code securely against tests.  
+  - Communication via message queue or HTTP between API Route and sandbox service.
 
 ## 7. Security Measures
 
-- **Authentication & Authorization**
-  - Passwords hashed with **bcrypt** and salted.  
-  - Session tokens stored in secure, HttpOnly cookies or Authorization headers.  
-  - Protected endpoints verify tokens before proceeding.
-
-- **Data Encryption**
-  - **HTTPS/TLS** encrypts data in transit.  
-  - Database connections use SSL to encrypt data between the app and the database.
-
-- **Input Validation**
-  - Every incoming request is validated (e.g., valid email format, password length) to prevent SQL injection or other attacks.
-
-- **Web Security Best Practices**
-  - Enable **CORS** policies to limit allowed origins.  
-  - Use **CSRF tokens** or same-site cookies to prevent cross-site requests.  
-  - Set secure headers with **Helmet** or a similar middleware.
+- **Authentication & Authorization**:
+  - Better Auth manages secure password hashing, session cookies, and JWTs.  
+  - Role-Based Access Control (RBAC) ensures only lecturers create courses and only students submit assignments.
+- **Data Encryption**:
+  - HTTPS/TLS for all traffic.  
+  - Database credentials and API keys stored in environment variables or a secrets manager.  
+- **Input Validation & Sanitization**:
+  - All API inputs are validated server-side to prevent SQL injection and XSS.  
+- **Secure Code Execution**:
+  - Sandboxed environment with limited permissions for running student code.  
+- **Dependency Monitoring**:
+  - Regularly audit npm packages for vulnerabilities (e.g., with `npm audit`).
 
 ## 8. Monitoring and Maintenance
 
-- **Performance Monitoring**
-  - Integrate **Sentry** or **LogRocket** for real-time crash reporting and performance tracing.  
-  - Use Vercel’s built-in analytics to track request latencies and error rates.
-
-- **Logging**
-  - Structured logs (JSON) for all API requests and errors, shipped to a log management service like **Datadog** or **Logflare**.
-
-- **Health Checks**
-  - Define a `/health` endpoint that returns a 200 status if the service is up and the database is reachable.
-
-- **Maintenance Strategies**
-  - Automated migrations run on deploy to keep the database schema up to date.  
-  - Scheduled dependency audits and security scans (e.g., `npm audit`).
-  - Regular backups of the database (daily or weekly depending on usage).
+- **Performance Monitoring**:
+  - Vercel Analytics for response times and traffic patterns.  
+  - Optional integration with Sentry for error tracking.
+- **Logs & Alerts**:
+  - Serverless function logs in Vercel dashboard.  
+  - Email or Slack alerts for failures in CI/CD or high error rates.
+- **Maintenance Strategy**:
+  - Automated database backups nightly.  
+  - Migrations managed via Drizzle’s migration tooling.  
+  - CI/CD pipeline runs tests on every pull request (unit, integration, end-to-end).
 
 ## 9. Conclusion and Overall Backend Summary
 
-The backend for **codeguide-starter** is built on Next.js API Routes and Node.js, paired with PostgreSQL for data and optional Redis for caching. It follows a clear layered architecture that keeps code easy to maintain and extend. With RESTful endpoints for authentication and data, secure practices like password hashing and HTTPS, and hosting on Vercel for scalability and global performance, this setup meets the project’s goals for a fast, secure, and developer-friendly foundation. Future enhancements—such as background job queues, advanced monitoring, or richer data models—can be added without disrupting the core structure.
+The Alprodas-LMS backend is built on modern, proven technologies:
+- Next.js API Routes and Better Auth for a unified, secure server layer.
+- PostgreSQL + Drizzle ORM for reliable, type-safe data storage.
+- Vercel and Docker for scalable, consistent hosting.
+- Clear separation of concerns, automated testing, and robust monitoring.
+
+This setup aligns perfectly with the platform’s goals: to provide a performant, secure, and maintainable learning environment that can grow as more features are added. Unique aspects—like containerized code evaluation for instant feedback and a full gamification system—make this backend stand out among typical e-learning solutions. With this clear structure in place, developers can confidently build out the rich functionality that the Alprodas-LMS requires.

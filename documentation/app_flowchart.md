@@ -1,14 +1,14 @@
 flowchart TD
-  Start[Landing Page]
-  SignUpPage[Sign Up Page]
-  SignInPage[Sign In Page]
-  AuthAPI[Authentication API Endpoint]
-  DashboardPage[Dashboard Page]
-  Start -->|Select Sign Up| SignUpPage
-  Start -->|Select Sign In| SignInPage
-  SignUpPage -->|Submit Credentials| AuthAPI
-  SignInPage -->|Submit Credentials| AuthAPI
-  AuthAPI -->|Success| DashboardPage
-  AuthAPI -->|Error| SignUpPage
-  AuthAPI -->|Error| SignInPage
-  DashboardPage -->|Click Logout| Start
+  A[Start] --> B[Sign in or Sign up]
+  B --> C[Protected Dashboard]
+  C --> D[Select Course]
+  D --> E[Select Assignment]
+  E --> F[Open Code Editor]
+  F --> G[Submit Code]
+  G --> H[API Submit Endpoint]
+  H --> I[Save Submission to DB]
+  I --> J[Trigger Test Job]
+  J --> K[Run Tests and Update Results]
+  K --> L[Award Points]
+  L --> M[Update Dashboard]
+  M --> C
